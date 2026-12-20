@@ -373,6 +373,10 @@ func lit(val string) *LitMatcher {
 	return &LitMatcher{posValue: posValue{Val: val}}
 }
 
+func anyMatcher() *AnyMatcher {
+	return &AnyMatcher{posValue: posValue{Val: "."}}
+}
+
 func rule(name string, expr Expression) *Rule {
 	return &Rule{Name: ident(name), Expr: expr}
 }
@@ -451,6 +455,24 @@ func TestOptimizeInline(t *testing.T) {
 				rule("B", &SeqExpr{Exprs: []Expression{lit("x"), ruleRef("Missing")}}),
 			},
 		},
+		{
+			// A <- B "x" / (B //{l} "y")
+			// B <- "b"
+			name: "rule referenced in recovery expression is inlined",
+			in: []*Rule{
+				rule("A", &ChoiceExpr{Alternatives: []Expression{
+					&SeqExpr{Exprs: []Expression{ruleRef("B"), lit("x")}},
+					&RecoveryExpr{Expr: ruleRef("B"), RecoverExpr: lit("y"), Labels: []FailureLabel{"l"}},
+				}}),
+				rule("B", lit("b")),
+			},
+			want: []*Rule{
+				rule("A", &ChoiceExpr{Alternatives: []Expression{
+					lit("bx"),
+					&RecoveryExpr{Expr: lit("b"), RecoverExpr: lit("y"), Labels: []FailureLabel{"l"}},
+				}}),
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -471,7 +493,7 @@ func TestOptimizeClonesInlinedExprs(t *testing.T) {
 	recovery := func() *RecoveryExpr {
 		return &RecoveryExpr{
 			Expr:        &CharClassMatcher{posValue: posValue{Val: "[a]"}, Chars: []rune{'a'}},
-			RecoverExpr: &SeqExpr{Exprs: []Expression{&ThrowExpr{Label: "l2"}, &AnyMatcher{posValue: posValue{Val: "."}}}},
+			RecoverExpr: &SeqExpr{Exprs: []Expression{&ThrowExpr{Label: "l2"}, anyMatcher()}},
 			Labels:      []FailureLabel{"l1"},
 		}
 	}
@@ -503,6 +525,37 @@ func TestOptimizeClonesInlinedExprs(t *testing.T) {
 					"recover expression":  {r0.RecoverExpr, r1.RecoverExpr},
 					"labels":              {&r0.Labels[0], &r1.Labels[0]},
 					"throw expression":    {r0.RecoverExpr.(*SeqExpr).Exprs[0], r1.RecoverExpr.(*SeqExpr).Exprs[0]},
+				}
+			},
+		},
+		{
+			// A <- B "x" / B "y" / C C
+			// B <- "b"
+			// C <- .
+			//
+			// Combining "b" "x" into "bx" must not change the other inlined
+			// copy of B.
+			name: "literal and any matcher",
+			in: []*Rule{
+				rule("A", &ChoiceExpr{Alternatives: []Expression{
+					&SeqExpr{Exprs: []Expression{ruleRef("B"), lit("x")}},
+					&SeqExpr{Exprs: []Expression{ruleRef("B"), lit("y")}},
+					&SeqExpr{Exprs: []Expression{ruleRef("C"), ruleRef("C")}},
+				}}),
+				rule("B", lit("b")),
+				rule("C", anyMatcher()),
+			},
+			want: []*Rule{
+				rule("A", &ChoiceExpr{Alternatives: []Expression{
+					lit("bx"),
+					lit("by"),
+					&SeqExpr{Exprs: []Expression{anyMatcher(), anyMatcher()}},
+				}}),
+			},
+			distinct: func(g *Grammar) map[string][2]any {
+				exprs := g.Rules[0].Expr.(*ChoiceExpr).Alternatives[2].(*SeqExpr).Exprs
+				return map[string][2]any{
+					"any matcher": {exprs[0], exprs[1]},
 				}
 			},
 		},
