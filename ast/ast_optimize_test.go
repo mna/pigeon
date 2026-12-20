@@ -360,3 +360,106 @@ func TestOptimize(t *testing.T) {
 		}
 	}
 }
+
+func TestOptimizeUndefinedRuleRef(t *testing.T) {
+	ident := func(name string) *Identifier {
+		return &Identifier{posValue: posValue{Val: name}}
+	}
+	ruleRef := func(name string) *RuleRefExpr {
+		return &RuleRefExpr{Name: ident(name)}
+	}
+	lit := func(val string) *LitMatcher {
+		return &LitMatcher{posValue: posValue{Val: val}}
+	}
+	rule := func(name string, expr Expression) *Rule {
+		return &Rule{Name: ident(name), Expr: expr}
+	}
+
+	tests := []struct {
+		name string
+		in   []*Rule
+		want []*Rule
+	}{
+		{
+			name: "reference to undefined rule is kept",
+			in: []*Rule{
+				rule("A", ruleRef("Missing")),
+			},
+			want: []*Rule{
+				rule("A", ruleRef("Missing")),
+			},
+		},
+		{
+			name: "duplicate rule with reference to undefined rule is kept",
+			in: []*Rule{
+				rule("A", ruleRef("B")),
+				rule("B", ruleRef("Missing")),
+				rule("B", lit("x")),
+			},
+			want: []*Rule{
+				rule("A", ruleRef("B")),
+				rule("B", ruleRef("Missing")),
+				rule("B", lit("x")),
+			},
+		},
+		{
+			name: "nested references to undefined rules are kept",
+			in: []*Rule{
+				rule("A", &SeqExpr{Exprs: []Expression{
+					lit("a"),
+					&ZeroOrMoreExpr{Expr: ruleRef("Missing1")},
+					&LabeledExpr{Label: ident("l"), Expr: ruleRef("Missing2")},
+				}}),
+			},
+			want: []*Rule{
+				rule("A", &SeqExpr{Exprs: []Expression{
+					lit("a"),
+					&ZeroOrMoreExpr{Expr: ruleRef("Missing1")},
+					&LabeledExpr{Label: ident("l"), Expr: ruleRef("Missing2")},
+				}}),
+			},
+		},
+		{
+			name: "defined rule next to undefined references is still inlined",
+			in: []*Rule{
+				rule("A", &ChoiceExpr{Alternatives: []Expression{
+					ruleRef("Missing1"),
+					ruleRef("Missing2"),
+					ruleRef("B"),
+				}}),
+				rule("B", lit("b")),
+			},
+			want: []*Rule{
+				rule("A", &ChoiceExpr{Alternatives: []Expression{
+					ruleRef("Missing1"),
+					ruleRef("Missing2"),
+					lit("b"),
+				}}),
+			},
+		},
+		{
+			name: "rule referencing undefined rule is not inlined",
+			in: []*Rule{
+				rule("A", ruleRef("B")),
+				rule("B", &SeqExpr{Exprs: []Expression{lit("x"), ruleRef("Missing")}}),
+			},
+			want: []*Rule{
+				rule("A", ruleRef("B")),
+				rule("B", &SeqExpr{Exprs: []Expression{lit("x"), ruleRef("Missing")}}),
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := &Grammar{Rules: tt.in}
+
+			Optimize(g)
+
+			want := &Grammar{Rules: tt.want}
+			if !reflect.DeepEqual(g, want) {
+				t.Errorf("want:\n%s\ngot:\n%s", want, g)
+			}
+		})
+	}
+}

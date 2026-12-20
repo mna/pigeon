@@ -229,6 +229,13 @@ func (r *grammarOptimizer) optimizeRules(exprs []Expression) []Expression {
 func (r *grammarOptimizer) optimizeRule(expr Expression) Expression {
 	// Optimize RuleRefExpr
 	if ruleRef, ok := expr.(*RuleRefExpr); ok {
+		// A reference to an undefined rule cannot be inlined, there is no
+		// expression to clone (r.rules has no entry, cloning would panic).
+		// Keep the reference, so the generated parser reports the undefined
+		// rule at runtime, exactly as it does if the grammar is not optimized.
+		if _, ok := r.rules[ruleRef.Name.Val]; !ok {
+			return expr
+		}
 		if _, ok := r.ruleUsesRules[ruleRef.Name.Val]; !ok {
 			r.optimized = true
 			delete(r.ruleUsedByRules[ruleRef.Name.Val], r.rule)
@@ -239,7 +246,6 @@ func (r *grammarOptimizer) optimizeRule(expr Expression) Expression {
 			if len(r.ruleUsesRules[r.rule]) == 0 {
 				delete(r.ruleUsesRules, r.rule)
 			}
-			// TODO: Check if reference exists, otherwise raise an error, which reference is missing!
 			return cloneExpr(r.rules[ruleRef.Name.Val].Expr)
 		}
 	}
