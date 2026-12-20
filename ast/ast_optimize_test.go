@@ -511,3 +511,88 @@ func TestOptimizeClonesRecoveryExpr(t *testing.T) {
 		t.Error("want inlined throw expressions to be distinct")
 	}
 }
+
+func TestOptimizeInlinesInRecoveryExpr(t *testing.T) {
+	ident := func(name string) *Identifier {
+		return &Identifier{posValue: posValue{Val: name}}
+	}
+	ruleRef := func(name string) *RuleRefExpr {
+		return &RuleRefExpr{Name: ident(name)}
+	}
+	lit := func(val string) *LitMatcher {
+		return &LitMatcher{posValue: posValue{Val: val}}
+	}
+
+	// A <- B "x" / (B //{l} "y")
+	// B <- "b"
+	//
+	// B is inlined in the first alternative of A, so B must be inlined in the
+	// recovery expression as well, before B is removed as unused.
+	g := &Grammar{Rules: []*Rule{
+		{Name: ident("A"), Expr: &ChoiceExpr{Alternatives: []Expression{
+			&SeqExpr{Exprs: []Expression{ruleRef("B"), lit("x")}},
+			&RecoveryExpr{Expr: ruleRef("B"), RecoverExpr: lit("y"), Labels: []FailureLabel{"l"}},
+		}}},
+		{Name: ident("B"), Expr: lit("b")},
+	}}
+
+	Optimize(g)
+
+	want := &Grammar{Rules: []*Rule{
+		{Name: ident("A"), Expr: &ChoiceExpr{Alternatives: []Expression{
+			lit("bx"),
+			&RecoveryExpr{Expr: lit("b"), RecoverExpr: lit("y"), Labels: []FailureLabel{"l"}},
+		}}},
+	}}
+	if !reflect.DeepEqual(g, want) {
+		t.Errorf("want:\n%s\ngot:\n%s", want, g)
+	}
+}
+
+func TestOptimizeClonesMatchers(t *testing.T) {
+	ident := func(name string) *Identifier {
+		return &Identifier{posValue: posValue{Val: name}}
+	}
+	ruleRef := func(name string) *RuleRefExpr {
+		return &RuleRefExpr{Name: ident(name)}
+	}
+	lit := func(val string) *LitMatcher {
+		return &LitMatcher{posValue: posValue{Val: val}}
+	}
+	anyMatcher := func() *AnyMatcher {
+		return &AnyMatcher{posValue: posValue{Val: "."}}
+	}
+
+	// A <- B "x" / B "y" / C C
+	// B <- "b"
+	// C <- .
+	//
+	// Combining "b" "x" into "bx" must not change the other inlined copy of B.
+	g := &Grammar{Rules: []*Rule{
+		{Name: ident("A"), Expr: &ChoiceExpr{Alternatives: []Expression{
+			&SeqExpr{Exprs: []Expression{ruleRef("B"), lit("x")}},
+			&SeqExpr{Exprs: []Expression{ruleRef("B"), lit("y")}},
+			&SeqExpr{Exprs: []Expression{ruleRef("C"), ruleRef("C")}},
+		}}},
+		{Name: ident("B"), Expr: lit("b")},
+		{Name: ident("C"), Expr: anyMatcher()},
+	}}
+
+	Optimize(g)
+
+	want := &Grammar{Rules: []*Rule{
+		{Name: ident("A"), Expr: &ChoiceExpr{Alternatives: []Expression{
+			lit("bx"),
+			lit("by"),
+			&SeqExpr{Exprs: []Expression{anyMatcher(), anyMatcher()}},
+		}}},
+	}}
+	if !reflect.DeepEqual(g, want) {
+		t.Fatalf("want:\n%s\ngot:\n%s", want, g)
+	}
+
+	exprs := g.Rules[0].Expr.(*ChoiceExpr).Alternatives[2].(*SeqExpr).Exprs
+	if exprs[0] == exprs[1] {
+		t.Error("want inlined any matchers to be distinct")
+	}
+}
