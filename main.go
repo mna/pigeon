@@ -116,6 +116,11 @@ func main() {
 		}
 	}
 
+	// warn about problems that only show up when the generated parser runs
+	for _, err := range ast.ValidateRules(grammar) {
+		fmt.Fprintf(os.Stderr, "warning: %s:%v\n", nm, err)
+	}
+
 	if !*noBuildFlag {
 		if *optimizeGrammar {
 			ast.Optimize(grammar, altEntrypointsFlag...)

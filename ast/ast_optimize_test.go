@@ -466,3 +466,63 @@ func TestOptimizeInline(t *testing.T) {
 		})
 	}
 }
+
+func TestOptimizeClonesInlinedExprs(t *testing.T) {
+	recovery := func() *RecoveryExpr {
+		return &RecoveryExpr{
+			Expr:        &CharClassMatcher{posValue: posValue{Val: "[a]"}, Chars: []rune{'a'}},
+			RecoverExpr: &SeqExpr{Exprs: []Expression{&ThrowExpr{Label: "l2"}, &AnyMatcher{posValue: posValue{Val: "."}}}},
+			Labels:      []FailureLabel{"l1"},
+		}
+	}
+
+	tests := []struct {
+		name string
+		in   []*Rule
+		want []*Rule
+		// distinct returns pairs of values of the optimized grammar, that
+		// must not be the same, because they belong to different inlined
+		// copies of a rule.
+		distinct func(g *Grammar) map[string][2]any
+	}{
+		{
+			name: "recovery expression",
+			in: []*Rule{
+				rule("A", &SeqExpr{Exprs: []Expression{ruleRef("B"), ruleRef("B")}}),
+				rule("B", recovery()),
+			},
+			want: []*Rule{
+				rule("A", &SeqExpr{Exprs: []Expression{recovery(), recovery()}}),
+			},
+			distinct: func(g *Grammar) map[string][2]any {
+				exprs := g.Rules[0].Expr.(*SeqExpr).Exprs
+				r0, r1 := exprs[0].(*RecoveryExpr), exprs[1].(*RecoveryExpr)
+				return map[string][2]any{
+					"recovery expression": {r0, r1},
+					"expression":          {r0.Expr, r1.Expr},
+					"recover expression":  {r0.RecoverExpr, r1.RecoverExpr},
+					"labels":              {&r0.Labels[0], &r1.Labels[0]},
+					"throw expression":    {r0.RecoverExpr.(*SeqExpr).Exprs[0], r1.RecoverExpr.(*SeqExpr).Exprs[0]},
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := &Grammar{Rules: tt.in}
+
+			Optimize(g)
+
+			want := &Grammar{Rules: tt.want}
+			if !reflect.DeepEqual(g, want) {
+				t.Fatalf("want:\n%s\ngot:\n%s", want, g)
+			}
+			for what, pair := range tt.distinct(g) {
+				if pair[0] == pair[1] {
+					t.Errorf("want %s of inlined copies to be distinct", what)
+				}
+			}
+		})
+	}
+}
