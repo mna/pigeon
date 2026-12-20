@@ -2,6 +2,7 @@ package ast
 
 import (
 	"bytes"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -332,6 +333,14 @@ func cloneExpr(expr Expression) Expression {
 			Expr: cloneExpr(expr.Expr),
 			p:    expr.p,
 		}
+	case *RecoveryExpr:
+		return &RecoveryExpr{
+			Expr:        cloneExpr(expr.Expr),
+			Labels:      slices.Clone(expr.Labels),
+			Nullable:    expr.Nullable,
+			RecoverExpr: cloneExpr(expr.RecoverExpr),
+			p:           expr.p,
+		}
 	case *SeqExpr:
 		exprs := make([]Expression, 0, len(expr.Exprs))
 		for i := 0; i < len(expr.Exprs); i++ {
@@ -346,6 +355,11 @@ func cloneExpr(expr Expression) Expression {
 			p:      expr.p,
 			Code:   expr.Code,
 			FuncIx: expr.FuncIx,
+		}
+	case *ThrowExpr:
+		return &ThrowExpr{
+			Label: expr.Label,
+			p:     expr.p,
 		}
 	case *ZeroOrMoreExpr:
 		return &ZeroOrMoreExpr{
