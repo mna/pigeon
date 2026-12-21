@@ -361,20 +361,23 @@ func TestOptimize(t *testing.T) {
 	}
 }
 
-func TestOptimizeUndefinedRuleRef(t *testing.T) {
-	ident := func(name string) *Identifier {
-		return &Identifier{posValue: posValue{Val: name}}
-	}
-	ruleRef := func(name string) *RuleRefExpr {
-		return &RuleRefExpr{Name: ident(name)}
-	}
-	lit := func(val string) *LitMatcher {
-		return &LitMatcher{posValue: posValue{Val: val}}
-	}
-	rule := func(name string, expr Expression) *Rule {
-		return &Rule{Name: ident(name), Expr: expr}
-	}
+func ident(name string) *Identifier {
+	return &Identifier{posValue: posValue{Val: name}}
+}
 
+func ruleRef(name string) *RuleRefExpr {
+	return &RuleRefExpr{Name: ident(name)}
+}
+
+func lit(val string) *LitMatcher {
+	return &LitMatcher{posValue: posValue{Val: val}}
+}
+
+func rule(name string, expr Expression) *Rule {
+	return &Rule{Name: ident(name), Expr: expr}
+}
+
+func TestOptimizeInline(t *testing.T) {
 	tests := []struct {
 		name string
 		in   []*Rule
