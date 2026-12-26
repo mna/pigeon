@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -51,4 +52,34 @@ func runMainRecover() (code int) {
 	}()
 	main()
 	return 0
+}
+
+func TestMainUTF8BOM(t *testing.T) {
+	stdout, stderr, args := os.Stdout, os.Stderr, os.Args
+	os.Stdout, _ = os.Open(os.DevNull)
+	os.Stderr, _ = os.Open(os.DevNull)
+	defer func() {
+		exit = os.Exit
+		os.Stdout = stdout
+		os.Stderr = stderr
+		os.Args = args
+	}()
+	exit = func(code int) {
+		panic(code)
+	}
+
+	const grammar = "Start = \"a\" EOF\nEOF = !.\n"
+	for name, content := range map[string]string{
+		"no BOM":   grammar,
+		"with BOM": "\xef\xbb\xbf" + grammar,
+	} {
+		fname := filepath.Join(t.TempDir(), "g.peg")
+		if err := os.WriteFile(fname, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		os.Args = []string{"pigeon", "-x", fname}
+		if got := runMainRecover(); got != 0 {
+			t.Errorf("%s: want exit code 0, got %d", name, got)
+		}
+	}
 }
