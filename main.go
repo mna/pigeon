@@ -34,6 +34,17 @@ func (r *ruleNamesFlag) Set(value string) error {
 	return nil
 }
 
+// skipBOM returns a reader for r with a leading UTF-8 byte order mark, if any,
+// removed. Editors on some platforms add it to UTF-8 files, and the grammar
+// parser would otherwise reject it as an unexpected character.
+func skipBOM(r io.Reader) io.Reader {
+	br := bufio.NewReader(r)
+	if b, err := br.Peek(3); err == nil && bytes.Equal(b, []byte("\xef\xbb\xbf")) {
+		_, _ = br.Discard(3)
+	}
+	return br
+}
+
 func main() {
 	fs := flag.NewFlagSet(os.Args[0], flag.ExitOnError)
 
@@ -93,7 +104,7 @@ func main() {
 	}()
 
 	// parse input
-	g, err := ParseReader(nm, rc, Debug(*dbgFlag), Memoize(*cacheFlag), Recover(!*noRecoverFlag))
+	g, err := ParseReader(nm, skipBOM(rc), Debug(*dbgFlag), Memoize(*cacheFlag), Recover(!*noRecoverFlag))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "parse error(s):\n", err)
 		exit(3)
