@@ -120,10 +120,11 @@ notation as the Go language, as defined in the language specification
 	`backtick quotes for raw string literal`
 	RuleName (a valid identifier)
 
-The grammar must be Unicode text encoded in UTF-8. New lines are identified
-by the \n character (U+000A). Space (U+0020), horizontal tabs (U+0009) and
-carriage returns (U+000D) are considered whitespace and are ignored except
-to separate tokens.
+The grammar must be Unicode text encoded in UTF-8. A leading byte order mark
+(U+FEFF) is ignored by the pigeon command. New lines are identified by the
+\n character (U+000A). Space (U+0020), horizontal tabs (U+0009) and carriage
+returns (U+000D) are considered whitespace and are ignored except to separate
+tokens.
 
 Rules
 
