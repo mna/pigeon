@@ -226,7 +226,7 @@ the generated code is written to this file instead.
 	-support-left-recursion
 		add support left recursion (EXPERIMENTAL FEATURE)
 
-See https://godoc.org/github.com/mna/pigeon for more information.
+See https://pkg.go.dev/github.com/mna/pigeon for more information.
 `
 
 // usage prints the help page of the command-line tool.
