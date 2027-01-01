@@ -105,3 +105,14 @@ func TestCharClassParse(t *testing.T) {
 		}
 	}
 }
+
+// The optional nodes Grammar.Init and Rule.DisplayName are nil if absent, so
+// String must not dereference a nil receiver.
+func TestNilString(t *testing.T) {
+	if got := (*CodeBlock)(nil).String(); got != "<nil>" {
+		t.Errorf("CodeBlock: want %q, got %q", "<nil>", got)
+	}
+	if got := (*StringLit)(nil).String(); got != "<nil>" {
+		t.Errorf("StringLit: want %q, got %q", "<nil>", got)
+	}
+}
