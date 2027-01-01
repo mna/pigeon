@@ -1035,6 +1035,9 @@ func (c *CodeBlock) Pos() Pos { return c.p }
 
 // String returns the textual representation of a node.
 func (c *CodeBlock) String() string {
+	if c == nil {
+		return "<nil>"
+	}
 	return fmt.Sprintf("%s: %T{Val: %q}", c.p, c, c.Val)
 }
 
@@ -1107,6 +1110,9 @@ func (s *StringLit) Pos() Pos { return s.p }
 
 // String returns the textual representation of a node.
 func (s *StringLit) String() string {
+	if s == nil {
+		return "<nil>"
+	}
 	return fmt.Sprintf("%s: %T{Val: %q}", s.p, s, s.Val)
 }
 
