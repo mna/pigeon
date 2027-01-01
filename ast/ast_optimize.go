@@ -2,6 +2,7 @@ package ast
 
 import (
 	"bytes"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -177,6 +178,9 @@ func (r *grammarOptimizer) optimize(expr0 Expression) Visitor {
 		expr.Expr = r.optimizeRule(expr.Expr)
 	case *OneOrMoreExpr:
 		expr.Expr = r.optimizeRule(expr.Expr)
+	case *RecoveryExpr:
+		expr.Expr = r.optimizeRule(expr.Expr)
+		expr.RecoverExpr = r.optimizeRule(expr.RecoverExpr)
 	case *Rule:
 		r.rule = expr.Name.Val
 		expr.Expr = r.optimizeRule(expr.Expr)
@@ -229,6 +233,13 @@ func (r *grammarOptimizer) optimizeRules(exprs []Expression) []Expression {
 func (r *grammarOptimizer) optimizeRule(expr Expression) Expression {
 	// Optimize RuleRefExpr
 	if ruleRef, ok := expr.(*RuleRefExpr); ok {
+		// A reference to an undefined rule cannot be inlined, there is no
+		// expression to clone (r.rules has no entry, cloning would panic).
+		// Keep the reference, so the generated parser reports the undefined
+		// rule at runtime, exactly as it does if the grammar is not optimized.
+		if _, ok := r.rules[ruleRef.Name.Val]; !ok {
+			return expr
+		}
 		if _, ok := r.ruleUsesRules[ruleRef.Name.Val]; !ok {
 			r.optimized = true
 			delete(r.ruleUsedByRules[ruleRef.Name.Val], r.rule)
@@ -239,7 +250,6 @@ func (r *grammarOptimizer) optimizeRule(expr Expression) Expression {
 			if len(r.ruleUsesRules[r.rule]) == 0 {
 				delete(r.ruleUsesRules, r.rule)
 			}
-			// TODO: Check if reference exists, otherwise raise an error, which reference is missing!
 			return cloneExpr(r.rules[ruleRef.Name.Val].Expr)
 		}
 	}
@@ -286,6 +296,10 @@ func cloneExpr(expr Expression) Expression {
 			FuncIx: expr.FuncIx,
 			p:      expr.p,
 		}
+	case *AnyMatcher:
+		return &AnyMatcher{
+			posValue: expr.posValue,
+		}
 	case *CharClassMatcher:
 		return &CharClassMatcher{
 			Chars:          append([]rune{}, expr.Chars...),
@@ -310,6 +324,11 @@ func cloneExpr(expr Expression) Expression {
 			Label: expr.Label,
 			p:     expr.p,
 		}
+	case *LitMatcher:
+		return &LitMatcher{
+			posValue:   expr.posValue,
+			IgnoreCase: expr.IgnoreCase,
+		}
 	case *NotExpr:
 		return &NotExpr{
 			Expr: cloneExpr(expr.Expr),
@@ -326,6 +345,14 @@ func cloneExpr(expr Expression) Expression {
 			Expr: cloneExpr(expr.Expr),
 			p:    expr.p,
 		}
+	case *RecoveryExpr:
+		return &RecoveryExpr{
+			Expr:        cloneExpr(expr.Expr),
+			Labels:      slices.Clone(expr.Labels),
+			Nullable:    expr.Nullable,
+			RecoverExpr: cloneExpr(expr.RecoverExpr),
+			p:           expr.p,
+		}
 	case *SeqExpr:
 		exprs := make([]Expression, 0, len(expr.Exprs))
 		for i := 0; i < len(expr.Exprs); i++ {
@@ -340,6 +367,11 @@ func cloneExpr(expr Expression) Expression {
 			p:      expr.p,
 			Code:   expr.Code,
 			FuncIx: expr.FuncIx,
+		}
+	case *ThrowExpr:
+		return &ThrowExpr{
+			Label: expr.Label,
+			p:     expr.p,
 		}
 	case *ZeroOrMoreExpr:
 		return &ZeroOrMoreExpr{

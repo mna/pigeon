@@ -360,3 +360,222 @@ func TestOptimize(t *testing.T) {
 		}
 	}
 }
+
+func ident(name string) *Identifier {
+	return &Identifier{posValue: posValue{Val: name}}
+}
+
+func ruleRef(name string) *RuleRefExpr {
+	return &RuleRefExpr{Name: ident(name)}
+}
+
+func lit(val string) *LitMatcher {
+	return &LitMatcher{posValue: posValue{Val: val}}
+}
+
+func anyMatcher() *AnyMatcher {
+	return &AnyMatcher{posValue: posValue{Val: "."}}
+}
+
+func rule(name string, expr Expression) *Rule {
+	return &Rule{Name: ident(name), Expr: expr}
+}
+
+func TestOptimizeInline(t *testing.T) {
+	tests := []struct {
+		name string
+		in   []*Rule
+		want []*Rule
+	}{
+		{
+			name: "reference to undefined rule is kept",
+			in: []*Rule{
+				rule("A", ruleRef("Missing")),
+			},
+			want: []*Rule{
+				rule("A", ruleRef("Missing")),
+			},
+		},
+		{
+			name: "duplicate rule with reference to undefined rule is kept",
+			in: []*Rule{
+				rule("A", ruleRef("B")),
+				rule("B", ruleRef("Missing")),
+				rule("B", lit("x")),
+			},
+			want: []*Rule{
+				rule("A", ruleRef("B")),
+				rule("B", ruleRef("Missing")),
+				rule("B", lit("x")),
+			},
+		},
+		{
+			name: "nested references to undefined rules are kept",
+			in: []*Rule{
+				rule("A", &SeqExpr{Exprs: []Expression{
+					lit("a"),
+					&ZeroOrMoreExpr{Expr: ruleRef("Missing1")},
+					&LabeledExpr{Label: ident("l"), Expr: ruleRef("Missing2")},
+				}}),
+			},
+			want: []*Rule{
+				rule("A", &SeqExpr{Exprs: []Expression{
+					lit("a"),
+					&ZeroOrMoreExpr{Expr: ruleRef("Missing1")},
+					&LabeledExpr{Label: ident("l"), Expr: ruleRef("Missing2")},
+				}}),
+			},
+		},
+		{
+			name: "defined rule next to undefined references is still inlined",
+			in: []*Rule{
+				rule("A", &ChoiceExpr{Alternatives: []Expression{
+					ruleRef("Missing1"),
+					ruleRef("Missing2"),
+					ruleRef("B"),
+				}}),
+				rule("B", lit("b")),
+			},
+			want: []*Rule{
+				rule("A", &ChoiceExpr{Alternatives: []Expression{
+					ruleRef("Missing1"),
+					ruleRef("Missing2"),
+					lit("b"),
+				}}),
+			},
+		},
+		{
+			name: "rule referencing undefined rule is not inlined",
+			in: []*Rule{
+				rule("A", ruleRef("B")),
+				rule("B", &SeqExpr{Exprs: []Expression{lit("x"), ruleRef("Missing")}}),
+			},
+			want: []*Rule{
+				rule("A", ruleRef("B")),
+				rule("B", &SeqExpr{Exprs: []Expression{lit("x"), ruleRef("Missing")}}),
+			},
+		},
+		{
+			// A <- B "x" / (B //{l} "y")
+			// B <- "b"
+			name: "rule referenced in recovery expression is inlined",
+			in: []*Rule{
+				rule("A", &ChoiceExpr{Alternatives: []Expression{
+					&SeqExpr{Exprs: []Expression{ruleRef("B"), lit("x")}},
+					&RecoveryExpr{Expr: ruleRef("B"), RecoverExpr: lit("y"), Labels: []FailureLabel{"l"}},
+				}}),
+				rule("B", lit("b")),
+			},
+			want: []*Rule{
+				rule("A", &ChoiceExpr{Alternatives: []Expression{
+					lit("bx"),
+					&RecoveryExpr{Expr: lit("b"), RecoverExpr: lit("y"), Labels: []FailureLabel{"l"}},
+				}}),
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := &Grammar{Rules: tt.in}
+
+			Optimize(g)
+
+			want := &Grammar{Rules: tt.want}
+			if !reflect.DeepEqual(g, want) {
+				t.Errorf("want:\n%s\ngot:\n%s", want, g)
+			}
+		})
+	}
+}
+
+func TestOptimizeClonesInlinedExprs(t *testing.T) {
+	recovery := func() *RecoveryExpr {
+		return &RecoveryExpr{
+			Expr:        &CharClassMatcher{posValue: posValue{Val: "[a]"}, Chars: []rune{'a'}},
+			RecoverExpr: &SeqExpr{Exprs: []Expression{&ThrowExpr{Label: "l2"}, anyMatcher()}},
+			Labels:      []FailureLabel{"l1"},
+		}
+	}
+
+	tests := []struct {
+		name string
+		in   []*Rule
+		want []*Rule
+		// distinct returns pairs of values of the optimized grammar, that
+		// must not be the same, because they belong to different inlined
+		// copies of a rule.
+		distinct func(g *Grammar) map[string][2]any
+	}{
+		{
+			name: "recovery expression",
+			in: []*Rule{
+				rule("A", &SeqExpr{Exprs: []Expression{ruleRef("B"), ruleRef("B")}}),
+				rule("B", recovery()),
+			},
+			want: []*Rule{
+				rule("A", &SeqExpr{Exprs: []Expression{recovery(), recovery()}}),
+			},
+			distinct: func(g *Grammar) map[string][2]any {
+				exprs := g.Rules[0].Expr.(*SeqExpr).Exprs
+				r0, r1 := exprs[0].(*RecoveryExpr), exprs[1].(*RecoveryExpr)
+				return map[string][2]any{
+					"recovery expression": {r0, r1},
+					"expression":          {r0.Expr, r1.Expr},
+					"recover expression":  {r0.RecoverExpr, r1.RecoverExpr},
+					"labels":              {&r0.Labels[0], &r1.Labels[0]},
+					"throw expression":    {r0.RecoverExpr.(*SeqExpr).Exprs[0], r1.RecoverExpr.(*SeqExpr).Exprs[0]},
+				}
+			},
+		},
+		{
+			// A <- B "x" / B "y" / C C
+			// B <- "b"
+			// C <- .
+			//
+			// Combining "b" "x" into "bx" must not change the other inlined
+			// copy of B.
+			name: "literal and any matcher",
+			in: []*Rule{
+				rule("A", &ChoiceExpr{Alternatives: []Expression{
+					&SeqExpr{Exprs: []Expression{ruleRef("B"), lit("x")}},
+					&SeqExpr{Exprs: []Expression{ruleRef("B"), lit("y")}},
+					&SeqExpr{Exprs: []Expression{ruleRef("C"), ruleRef("C")}},
+				}}),
+				rule("B", lit("b")),
+				rule("C", anyMatcher()),
+			},
+			want: []*Rule{
+				rule("A", &ChoiceExpr{Alternatives: []Expression{
+					lit("bx"),
+					lit("by"),
+					&SeqExpr{Exprs: []Expression{anyMatcher(), anyMatcher()}},
+				}}),
+			},
+			distinct: func(g *Grammar) map[string][2]any {
+				exprs := g.Rules[0].Expr.(*ChoiceExpr).Alternatives[2].(*SeqExpr).Exprs
+				return map[string][2]any{
+					"any matcher": {exprs[0], exprs[1]},
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := &Grammar{Rules: tt.in}
+
+			Optimize(g)
+
+			want := &Grammar{Rules: tt.want}
+			if !reflect.DeepEqual(g, want) {
+				t.Fatalf("want:\n%s\ngot:\n%s", want, g)
+			}
+			for what, pair := range tt.distinct(g) {
+				if pair[0] == pair[1] {
+					t.Errorf("want %s of inlined copies to be distinct", what)
+				}
+			}
+		})
+	}
+}

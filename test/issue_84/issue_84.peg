@@ -1,0 +1,15 @@
+{
+package issue84
+}
+
+// With -optimize-grammar, pigeon used to panic with a nil pointer dereference
+// on any reference to an undefined rule (here Missing). The duplicate rule B
+// reproduces the grammar from issue #84 and checks the later definition wins.
+
+A <- B / C
+
+B <- Missing
+
+B <- "b" { return string(c.text), nil }
+
+C <- "c" Missing { return string(c.text), nil }
