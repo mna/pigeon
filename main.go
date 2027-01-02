@@ -298,6 +298,15 @@ func toAnySlice(v any) []any {
 	return v.([]any)
 }
 
+// validateOctalEscape checks that the provided escape sequence is a
+// valid octal byte escape sequence.
+func validateOctalEscape(escape, errMsg string) (any, error) {
+	if _, _, _, err := strconv.UnquoteChar("\\"+escape, '"'); err != nil {
+		return nil, errors.New(errMsg)
+	}
+	return nil, nil
+}
+
 // validateUnicodeEscape checks that the provided escape sequence is a
 // valid Unicode escape sequence.
 func validateUnicodeEscape(escape, errMsg string) (any, error) {

@@ -244,7 +244,10 @@ SingleStringEscape ← ( "'" / CommonEscapeSequence )
 
 CommonEscapeSequence ← SingleCharEscape / OctalEscape / HexEscape / LongUnicodeEscape / ShortUnicodeEscape
 SingleCharEscape ← 'a' / 'b' / 'n' / 'f' / 'r' / 't' / 'v' / '\\'
-OctalEscape ← OctalDigit OctalDigit OctalDigit
+OctalEscape ←
+    OctalDigit OctalDigit OctalDigit {
+        return validateOctalEscape(string(c.text), "invalid octal escape")
+    }
     / OctalDigit ( SourceChar / EOL / EOF ) {
     return nil, errors.New("invalid octal escape")
 }

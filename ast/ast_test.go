@@ -1,6 +1,7 @@
 package ast
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -114,5 +115,29 @@ func TestNilString(t *testing.T) {
 	}
 	if got := (*StringLit)(nil).String(); got != "<nil>" {
 		t.Errorf("StringLit: want %q, got %q", "<nil>", got)
+	}
+}
+
+func TestCharClassOctalEscapes(t *testing.T) {
+	cases := []struct {
+		raw    string
+		chars  []rune
+		ranges []rune
+	}{
+		{raw: `[\000\177\200\277\377]`, chars: []rune{'\x00', '\x7f', '\u0080', '\u00bf', '\u00ff'}},
+		{raw: `[\000-\377]`, ranges: []rune{'\x00', '\u00ff'}},
+		{raw: `[\200-\277]`, ranges: []rune{'\u0080', '\u00bf'}},
+		{raw: `[\400]`},
+		{raw: `[\400-\477]`, chars: []rune{'-'}},
+		{raw: `[\777]`},
+	}
+	for _, tc := range cases {
+		m := NewCharClassMatcher(Pos{}, tc.raw)
+		if !slices.Equal(m.Chars, tc.chars) {
+			t.Errorf("%q: want chars %q, got %q", tc.raw, tc.chars, m.Chars)
+		}
+		if !slices.Equal(m.Ranges, tc.ranges) {
+			t.Errorf("%q: want ranges %q, got %q", tc.raw, tc.ranges, m.Ranges)
+		}
 	}
 }
