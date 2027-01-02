@@ -165,6 +165,23 @@ file:1:26 (25): rule ShortUnicodeEscape: invalid Unicode escape`,
 	`a = "\U0000DFFF"`: "file:1:7 (6): rule LongUnicodeEscape: invalid Unicode escape",
 	`a = "\U0000D800"`: "file:1:7 (6): rule LongUnicodeEscape: invalid Unicode escape",
 	`a = "\U0000D801"`: "file:1:7 (6): rule LongUnicodeEscape: invalid Unicode escape",
+	`a = "\400"`:       "file:1:7 (6): rule OctalEscape: invalid octal escape",
+	`a = "\477"`:       "file:1:7 (6): rule OctalEscape: invalid octal escape",
+	`a = "\777"`:       "file:1:7 (6): rule OctalEscape: invalid octal escape",
+	`a = '\400'`:       "file:1:7 (6): rule OctalEscape: invalid octal escape",
+	`a = [\400]`:       "file:1:7 (6): rule OctalEscape: invalid octal escape",
+	`a = [\400-\477]`: `file:1:7 (6): rule OctalEscape: invalid octal escape
+file:1:12 (11): rule OctalEscape: invalid octal escape`,
+	`a = [\777]`: "file:1:7 (6): rule OctalEscape: invalid octal escape",
+	`a = "\0"`: `file:1:7 (6): rule OctalEscape: invalid octal escape
+file:1:5 (4): rule StringLiteral: string literal not terminated`,
+	`a = "\77"`: "file:1:7 (6): rule OctalEscape: invalid octal escape",
+	`a = [\0]`: `file:1:7 (6): rule OctalEscape: invalid octal escape
+file:1:5 (4): rule CharClassMatcher: character class not terminated`,
+	`a = [\77]`:  "file:1:7 (6): rule OctalEscape: invalid octal escape",
+	`a = "\800"`: "file:1:7 (6): rule DoubleStringEscape: invalid escape character",
+	`a = '\800'`: "file:1:7 (6): rule SingleStringEscape: invalid escape character",
+	`a = [\800]`: "file:1:7 (6): rule CharClassEscape: invalid escape character",
 }
 
 func TestInvalidParseCases(t *testing.T) {
@@ -417,6 +434,76 @@ var validParseCases = map[string]*ast.Grammar{
 			{
 				Name: ast.NewIdentifier(ast.Pos{}, "a"),
 				Expr: ast.NewLitMatcher(ast.Pos{}, ""),
+			},
+		},
+	},
+	`a = [\000-\377]`: {
+		Rules: []*ast.Rule{
+			{
+				Name: ast.NewIdentifier(ast.Pos{}, "a"),
+				Expr: &ast.CharClassMatcher{
+					Ranges: []rune{'\x00', '\u00ff'},
+				},
+			},
+		},
+	},
+	`a = [\200-\277]`: {
+		Rules: []*ast.Rule{
+			{
+				Name: ast.NewIdentifier(ast.Pos{}, "a"),
+				Expr: &ast.CharClassMatcher{
+					Ranges: []rune{'\u0080', '\u00bf'},
+				},
+			},
+		},
+	},
+	`a = [\000\177\200\277\377]`: {
+		Rules: []*ast.Rule{
+			{
+				Name: ast.NewIdentifier(ast.Pos{}, "a"),
+				Expr: &ast.CharClassMatcher{
+					Chars: []rune{'\x00', '\x7f', '\u0080', '\u00bf', '\u00ff'},
+				},
+			},
+		},
+	},
+	`a = "\000\177\200\277\377"`: {
+		Rules: []*ast.Rule{
+			{
+				Name: ast.NewIdentifier(ast.Pos{}, "a"),
+				Expr: ast.NewLitMatcher(ast.Pos{}, "\x00\x7f\x80\xbf\xff"),
+			},
+		},
+	},
+	`a = "\200"`: {
+		Rules: []*ast.Rule{
+			{
+				Name: ast.NewIdentifier(ast.Pos{}, "a"),
+				Expr: ast.NewLitMatcher(ast.Pos{}, "\x80"),
+			},
+		},
+	},
+	`a = "\377"`: {
+		Rules: []*ast.Rule{
+			{
+				Name: ast.NewIdentifier(ast.Pos{}, "a"),
+				Expr: ast.NewLitMatcher(ast.Pos{}, "\xff"),
+			},
+		},
+	},
+	`a = '\377'`: {
+		Rules: []*ast.Rule{
+			{
+				Name: ast.NewIdentifier(ast.Pos{}, "a"),
+				Expr: ast.NewLitMatcher(ast.Pos{}, "\xff"),
+			},
+		},
+	},
+	`a = '\200'`: {
+		Rules: []*ast.Rule{
+			{
+				Name: ast.NewIdentifier(ast.Pos{}, "a"),
+				Expr: ast.NewLitMatcher(ast.Pos{}, "\x80"),
 			},
 		},
 	},

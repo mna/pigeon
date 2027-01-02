@@ -926,8 +926,10 @@ outer:
 				rn, _, _ := r.ReadRune()
 				buf.WriteRune(rn)
 			}
-			rn, _, _, _ = strconv.UnquoteChar("\\"+buf.String(), 0)
-			chars = append(chars, rn)
+			// Skip malformed escapes so unvalidated input cannot silently emit '\x00'.
+			if unquoted, _, _, err := strconv.UnquoteChar("\\"+buf.String(), 0); err == nil {
+				chars = append(chars, unquoted)
+			}
 
 		default:
 			chars = append(chars, rn)
